@@ -55,7 +55,7 @@ class EmailAccountValidity(EmailAccountValidityBase):
             self._send_renewal_emails, 30 * 60 * 1000
         )
         self._api.looping_background_call(
-            self._cleanup_expiration_for_deactivated_account, 24 * 60 * 60 * 1000
+            self._re_sync_expiration, 24 * 60 * 60 * 1000
         )
 
         if config.deactivate_expired_account_period:
@@ -229,3 +229,15 @@ class EmailAccountValidity(EmailAccountValidityBase):
         logger.info("Remove expiration for deactivated account")
         delete_from_email_status_account_validity, delete_from_email_account_validity = await self._store.remove_expiration_for_deactivated_account()
         logger.info(f"Remove expiration for deactivated account: {delete_from_email_account_validity} users with {delete_from_email_status_account_validity}/{delete_from_email_account_validity*3} email status")
+
+    async def _reset_expiration_for_activated_account(self):
+        """
+        Reset all expirations for missing activated accounts.
+        """
+        logger.info("Reset expiration for missing activated account")
+        nb_missing_expired_accounts = await self._store.populate_table()
+        logger.info(f"Reset expiration for missing activated account: {nb_missing_expired_accounts}")
+
+    async def _re_sync_expiration(self):
+        await self._cleanup_expiration_for_deactivated_account()
+        await self._reset_expiration_for_activated_account()

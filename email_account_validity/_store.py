@@ -111,6 +111,46 @@ class EmailAccountValidityStore:
                 (),
             )
 
+        def delete_email_account_validity_txn(txn: LoggingTransaction):
+            sql_args = [1, 0]
+            where_clauses = " WHERE ?=?"
+            if self._exclude_user_id_patterns and len(self._exclude_user_id_patterns) > 0:
+                for k in self._exclude_user_id_patterns:
+                    where_clauses += f" OR user_id LIKE ?"
+                    sql_args.append(f"%{k}%")
+
+                sql_stmt = """
+                    DELETE FROM email_status_account_validity
+                """ + where_clauses
+
+                txn.execute(
+                    sql_stmt,
+                    tuple(sql_args),
+                )
+
+                sql_stmt = """
+                    DELETE FROM email_account_validity
+                """ + where_clauses
+                txn.execute(
+                    sql_stmt,
+                    tuple(sql_args),
+                )
+
+        await self._api.run_db_interaction(
+            "account_validity_create_table",
+            create_table_txn,
+        )
+
+        await self._api.run_db_interaction(
+            "delete_email_account_validity_for_user_txn",
+            delete_email_account_validity_txn
+        )
+
+        if populate_users:
+            await self.populate_table()
+        logger.info("Creation and population of the email account validity tables is now completed.")
+
+    async def populate_table(self, batch_size: int = 100) -> int:
         def populate_table_txn(txn: LoggingTransaction, batch_size: int) -> int:
             # Populate the database with the users that are in the users table but not in
             # the email_account_validity one.
@@ -215,55 +255,20 @@ class EmailAccountValidityStore:
 
             return len(missing_users)
 
-        def delete_email_account_validity_txn(txn: LoggingTransaction):
-            sql_args = [1, 0]
-            where_clauses = " WHERE ?=?"
-            if self._exclude_user_id_patterns and len(self._exclude_user_id_patterns) > 0:
-                for k in self._exclude_user_id_patterns:
-                    where_clauses += f" OR user_id LIKE ?"
-                    sql_args.append(f"%{k}%")
-
-                sql_stmt = """
-                    DELETE FROM email_status_account_validity
-                """ + where_clauses
-
-                txn.execute(
-                    sql_stmt,
-                    tuple(sql_args),
-                )
-
-                sql_stmt = """
-                    DELETE FROM email_account_validity
-                """ + where_clauses
-                txn.execute(
-                    sql_stmt,
-                    tuple(sql_args),
-                )
-
-        await self._api.run_db_interaction(
-            "account_validity_create_table",
-            create_table_txn,
-        )
-
-        await self._api.run_db_interaction(
-            "delete_email_account_validity_for_user_txn",
-            delete_email_account_validity_txn
-        )
-
-        if populate_users:
-            batch_size = 100
-            processed_rows = 100
-            while processed_rows == batch_size:
-                processed_rows = await self._api.run_db_interaction(
-                    "account_validity_populate_table",
-                    populate_table_txn,
-                    batch_size,
-                )
-                logger.info(
-                    "Inserted %s users in the email account validity table",
-                    processed_rows,
-                )
-        logger.info("Creation and population of the email account validity tables is now completed.")
+        processed_rows = 100
+        count = 0
+        while processed_rows == batch_size:
+            processed_rows = await self._api.run_db_interaction(
+                "account_validity_populate_table",
+                populate_table_txn,
+                batch_size,
+            )
+            count += processed_rows
+            logger.info(
+                "Inserted %s users in the email account validity table",
+                processed_rows,
+            )
+        return count
 
     async def get_users_expiring_soon(self) -> List[Dict[str, Union[str, int]]]:
         """Selects users whose account will expire in the [now, now + send_renewal_email_at] time
