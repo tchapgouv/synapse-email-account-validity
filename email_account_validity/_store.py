@@ -453,7 +453,7 @@ class EmailAccountValidityStore:
                 txn=txn,
                 table="email_status_account_validity",
                 keyvalues={"user_id": user_id},
-                retcols={"renewal_period_in_ts","email_sent"}
+                retcols=["renewal_period_in_ts","email_sent"]
             )
 
         res = await self._api.run_db_interaction(
@@ -691,7 +691,7 @@ class EmailAccountValidityStore:
             user_id,
         )
         if status_deleted == 0:
-            logger.warning("Unable to remove email status for user %s - Delete Rows : %s", user_id)
+            logger.warning("Unable to remove email status for user %s - Delete Rows : %s", user_id, status_deleted)
 
         if validity_deleted == 0:
             logger.warning("Unable to remove expiration for user %s - Delete Rows : %s", user_id, validity_deleted)
